@@ -853,8 +853,8 @@ dialog{margin:0;width:100%;max-width:none;border-radius:0 0 26px 26px;padding:22
 <div id="map" aria-label="Trip map"></div>
 <dialog id="find"><h2 id="findt"></h2><form id="ff"><label for="q">Town, sight, hotel or address</label><input id="q" type="search" autocomplete="off"></form><div id="msg" role="status"></div><div id="hits"></div><div class="acts"><button class="btn" data-a="close">Cancel</button></div></dialog>
 <dialog id="newd"><h2>Plan a new trip</h2><form id="nf" class="set"><label class="wide">Trip name<input id="n-name" value="Our honeymoon" maxlength="80"></label><label>First day<input id="n-start" type="date" required></label><label>Number of days<input id="n-days" type="number" min="1" max="60" value="10" required></label><p class="wide" style="margin:0">Next you'll choose where the drive begins. This replaces the trip on screen; save it to a file first if you want to keep it.</p><div class="acts wide"><button class="btn main">Choose starting point</button><button class="btn" type="button" data-a="close">Cancel</button></div></form></dialog>
-<dialog id="syncd"><h2>Sync between devices</h2><div id="son"><p>This device is syncing with your private GitHub repository. Changes save on their own a few seconds after you make them.</p><p id="slast"></p><div class="acts"><button class="btn main" data-a="slink">Copy link for another device</button><button class="btn" data-a="snow">Sync now</button><button class="btn" data-a="soff">Stop syncing here</button><button class="btn" data-a="close">Close</button></div><p class="fine">That link contains your key. Send it only to yourself or your partner: anyone who has it can read and change this trip.</p></div>
-<form id="sf"><p>Keeps the trip the same on every device, stored in your own private GitHub repository.</p><label for="skey">Your GitHub key, or a link copied from another device</label><input id="skey" type="password" autocomplete="off" required><label for="srepo">Private repository</label><input id="srepo" autocomplete="off" autocapitalize="off" spellcheck="false" required><p id="serr" role="alert"></p><div class="acts"><button class="btn main">Start syncing</button><button class="btn" type="button" data-a="close">Cancel</button></div></form></dialog>
+<dialog id="syncd"><h2>Sync between devices</h2><div id="son"><p>This device is syncing through your GitHub account. Changes save on their own a few seconds after you make them.</p><p id="slast"></p><div class="acts"><button class="btn main" data-a="slink">Copy link for another device</button><button class="btn" data-a="snow">Sync now</button><button class="btn" data-a="soff">Stop syncing here</button><button class="btn" data-a="close">Close</button></div><p class="fine">That link contains your key. Send it only to yourself or your partner: anyone who has it can read and change this trip.</p></div>
+<form id="sf"><p>Keeps the trip the same on every device, saved to your own GitHub account.</p><p><b>1.</b> Get a key. Everything is filled in already: scroll down, tap <b>Generate token</b>, then copy it.</p><a class="btn main" id="getkey" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new?name=Honeymoon%20planner&amp;description=Syncs%20the%20road%20trip%20planner%20between%20devices&amp;expires_in=366&amp;gists=write">Get my key</a><label for="skey"><b>2.</b> Paste it here (or a link copied from another device)</label><input id="skey" type="password" autocomplete="off" required><p id="serr" role="alert"></p><div class="acts"><button class="btn main">Start syncing</button><button class="btn" type="button" data-a="close">Cancel</button></div><p class="fine">The trip is saved as a secret gist: it isn't listed anywhere, but anyone with its exact address could read it.</p></form></dialog>
 <dialog id="clash"><h2>Two versions of the trip</h2><p>It was changed here and on another device before they could sync. Which one do you want to keep?</p><div class="acts"><button class="btn main" data-a="mine">Keep this device's</button><button class="btn" data-a="theirs">Use the other one</button></div><p class="fine" id="clashp"></p></dialog>
 <div id="nomap" hidden><h2>The map can't load here</h2><p>This viewer is blocking the map, or you're offline. On a computer, download this file and open it in your browser. On a phone, open it from a web link, because file previews block live maps.</p><button class="btn main" data-a="reload">Try again</button></div>
 <div id="cap" hidden><span></span><button class="btn" data-a="play">Stop</button></div>
@@ -1426,51 +1426,47 @@ function draw(){
   $('costs').innerHTML=cs.map(([l,c])=>`<div class="cb"><span>${l}</span><i style="width:${c/mx*100}%"></i><b>${esc(money(c))}</b></div>`).join('')+`<div class="tot">${esc(money(tot))} for two</div>`;
   drawMap();pump();
 }
-// ---- sync: one trip.json in the owner's private GitHub repository, no server of our own
+// ---- sync: one file in a secret gist on the owner's GitHub account, no server of our own
 const SKEY='roadtrip.sync.v1', pack=t=>JSON.stringify(t,(k,v)=>k==='id'?undefined:v);
-const homeRepo=(location.hostname.endsWith('.github.io')?location.hostname.split('.')[0]+'/':'')+'honeymoon-trip-data';
-let Y=null,syncing=false,again=false,stimer,theirs=null,lastSync=0; // Y: {key, repo, sha, base}; base is the trip as last agreed with GitHub
+const FILE='honeymoon-trip.json';
+let Y=null,syncing=false,again=false,stimer,theirs=null,lastSync=0; // Y: {key, id, base}; id is the gist, base is the trip as last agreed with GitHub
 try{Y=JSON.parse(localStorage.getItem(SKEY))}catch{}
 const keepY=()=>{try{Y?localStorage.setItem(SKEY,JSON.stringify(Y)):localStorage.removeItem(SKEY)}catch{}};
 const changed=()=>!S.sample&&pack(S)!==Y.base;
 function chip(c,t){$('sync').className=c;$('sync').lastChild.textContent=t}
 function queueSync(){if(!Y)return;clearTimeout(stimer);if(changed())chip('busy','Saving');stimer=setTimeout(trySync,2500)}
-async function gh(path,o={}){const r=await fetch('https://api.github.com/repos/'+Y.repo+path,{cache:'no-store',...o,headers:{Authorization:'Bearer '+Y.key,Accept:'application/vnd.github+json'}});
+async function gh(path,o={}){const r=await fetch('https://api.github.com/gists'+path,{cache:'no-store',...o,headers:{Authorization:'Bearer '+Y.key,Accept:'application/vnd.github+json'}});
   if(r.status===401)throw Error('key');return r}
-const b64=t=>{let o='';for(const b of new TextEncoder().encode(t))o+=String.fromCharCode(b);return btoa(o)};
-const unb64=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g,'')),c=>c.charCodeAt(0)));
-function adopt(r){if(!S.sample)mark();S=norm(r.trip);open.clear();Y.sha=r.sha;Y.base=pack(S);keepY();try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}heads();draw();fit()}
-async function push(){const sent=pack(S),r=await gh('/contents/trip.json',{method:'PUT',keepalive:sent.length<40000,body:JSON.stringify({message:'Update trip',content:b64(sent),sha:Y.sha||undefined})});
-  if(r.status===409||r.status===422){again=true;return}
-  if(!r.ok)throw Error(r.status===403||r.status===404?'write':'net');Y.sha=(await r.json()).content.sha;Y.base=sent;keepY()}
+function adopt(r){if(!S.sample)mark();S=norm(r.trip);open.clear();Y.base=pack(S);keepY();try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}heads();draw();fit()}
+async function push(){const me=Y,sent=pack(S),r=await gh(me.id?'/'+me.id:'',{method:me.id?'PATCH':'POST',keepalive:sent.length<40000,body:JSON.stringify({...(me.id?{}:{description:'Honeymoon road trip planner',public:false}),files:{[FILE]:{content:sent}}})});
+  if(!r.ok)throw Error(r.status===403||r.status===404?'write':'net');me.id=(await r.json()).id;me.base=sent;keepY()}
 async function sync(){
   if(!Y||$('clash').open)return;if(syncing){again=true;return}
   syncing=true;again=false;clearTimeout(stimer);const me=Y;
   try{
-    const r=await gh('/contents/trip.json');
-    if(r.status===404){const q=await gh('');if(!q.ok)throw Error('repo');if(!(await q.json()).private)throw Error('public');Y.sha=null;if(!S.sample)await push()}
-    else if(!r.ok)throw Error(r.status===403?'write':'net');
-    else{const j=await r.json();if(me!==Y)return;
-      if(j.sha===Y.sha){if(changed())await push()}
-      else{const trip=JSON.parse(unb64(j.content)),remote=pack(norm(trip));
-        if(S.sample||pack(S)===Y.base||pack(S)===remote){
-          if(document.activeElement?.matches('#panel input,#panel textarea,#panel select')||document.querySelector('dialog[open]:not(#syncd)')||down||playing){stimer=setTimeout(trySync,5000);return}
-          if(pack(S)===remote){Y.sha=j.sha;Y.base=remote;keepY()}else{const had=Y.base;adopt({trip,sha:j.sha});if(had)toast('Updated from your other device.')}}
-        else{theirs={trip,sha:j.sha};$('clashp').textContent=`The other one is "${norm(trip).name}" with ${norm(trip).days.length} days; this one has ${S.days.length}. Undo brings this one back if you switch.`;chip('bad','Needs a choice');$('clash').showModal();return}}}
+    if(!Y.id){const r=await gh('?per_page=100');if(!r.ok)throw Error(r.status===403||r.status===404?'write':'net');const l=await r.json();if(me!==Y)return;Y.id=l.find(g=>g.files?.[FILE])?.id||null}
+    let txt=null;
+    if(Y.id){const r=await gh('/'+Y.id);if(me!==Y)return;if(r.status===404){Y.id=null;again=true;return}if(!r.ok)throw Error(r.status===403?'write':'net');txt=(await r.json()).files?.[FILE]?.content??null;if(me!==Y)return}
+    if(txt==null){if(!S.sample)await push()}
+    else{const trip=JSON.parse(txt),remote=pack(norm(trip));
+      if(pack(S)===remote){Y.base=remote;keepY()}
+      else if(remote===Y.base){if(changed())await push()}
+      else if(S.sample||pack(S)===Y.base){
+        if(document.activeElement?.matches('#panel input,#panel textarea,#panel select')||document.querySelector('dialog[open]:not(#syncd)')||down||playing){stimer=setTimeout(trySync,5000);return}
+        const had=Y.base;adopt({trip});if(had)toast('Updated from your other device.')}
+      else{theirs={trip,base:remote};$('clashp').textContent=`The other one is "${norm(trip).name}" with ${norm(trip).days.length} days; this one has ${S.days.length}. Undo brings this one back if you switch.`;chip('bad','Needs a choice');$('clash').showModal();return}}
     lastSync=Date.now();chip('ok','Synced');return true
-  }catch(e){if(me!==Y)return;const m={key:'Key not accepted',repo:"Can't open repository",write:"Key can't save",public:'Repository is public'}[e.message];chip('bad',m||'Offline');throw m?e:Error('net')}
+  }catch(e){if(me!==Y)return;const m={key:'Key not accepted',write:"Key can't save"}[e.message];chip('bad',m||'Offline');throw m?e:Error('net')}
   finally{syncing=false;if(again&&Y)stimer=setTimeout(trySync,400)}
 }
 const trySync=()=>sync().catch(()=>{});
-const WHY={key:'GitHub did not accept that key. It may have expired or been copied only in part.',repo:"That key can't open this repository. Check the name, and that the key was given access to it.",write:'The key can read but not save. Give it "Contents: Read and write" on GitHub.',public:'That repository is public, so anyone could read your trip. Make it private first.',net:"Couldn't reach GitHub. Check your connection and try again."};
+const WHY={key:'GitHub did not accept that key. It may have expired or been copied only in part.',write:'That key is not allowed to save. Use the Get my key button, which sets the right permission.',net:"Couldn't reach GitHub. Check your connection and try again."};
 function syncView(){$('son').hidden=!Y;$('sf').hidden=!!Y;$('slast').textContent=lastSync?`Last synced at ${new Date(lastSync).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}.`:'';$('serr').textContent='';if(!Y)chip('','Set up sync')}
-const readLink=t=>{const m=t.match(/#sync=([\w.-]+\/[\w.-]+)=([\w-]+)$/);return m&&{repo:m[1],key:m[2]}};
-async function startSync(repo,key){Y={repo,key,sha:null,base:null};chip('busy','Connecting');
+const readLink=t=>{const m=t.match(/#sync=([0-9a-f]*)=([\w-]+)$/);return m&&{id:m[1]||null,key:m[2]}};
+async function startSync(id,key){Y={id,key,base:null};chip('busy','Connecting');
   try{await sync();if(!Y)return;keepY();$('syncd').close();syncView();if(!$('clash').open)toast('Syncing is on for this device.');return true}
-  catch(e){Y=null;syncView();$('skey').value='';$('srepo').value=repo;$('serr').textContent=WHY[e.message]||WHY.net;if(!$('syncd').open)$('syncd').showModal()}}
-$('sf').onsubmit=e=>{e.preventDefault();const v=$('skey').value.trim(),l=readLink(v),repo=$('srepo').value.trim().replace(/^https:\/\/github\.com\//,'').replace(/(\.git|\/)$/,'');
-  if(!l&&!/^[\w.-]+\/[\w.-]+$/.test(repo)){$('serr').textContent='Write the repository as your-username/repository-name.';return}
-  startSync(l?.repo||repo,l?.key||v)};
+  catch(e){Y=null;syncView();$('skey').value='';$('serr').textContent=WHY[e.message]||WHY.net;if(!$('syncd').open)$('syncd').showModal()}}
+$('sf').onsubmit=e=>{e.preventDefault();const v=$('skey').value.trim(),l=readLink(v);startSync(l?.id||null,l?.key||v)};
 $('clash').addEventListener('cancel',e=>e.preventDefault());
 document.addEventListener('visibilitychange',()=>{if(Y&&(document.visibilityState==='visible'||changed()))trySync()});
 setInterval(()=>{if(Y&&document.visibilityState==='visible')trySync()},45000);addEventListener('online',()=>{if(Y)trySync()});
@@ -1504,10 +1500,10 @@ function go(i){active=i;draw();fit(i);{const e=$('day-'+i);if(innerWidth>860)$('
 const locate=pid=>{for(let i=0;i<S.days.length;i++){const d=S.days[i];if(d.stay?.id===pid)return{i,p:d.stay,stay:true};const j=d.stops.findIndex(s=>s.id===pid);if(j>=0)return{i,j,p:d.stops[j]}}};
 function addStay(i,h,extra){change(()=>{S.days[i].stay=place({...h,...extra,mins:0});active=i});fit(i)}
 const A={
-  sync(){syncView();$('srepo').value||=homeRepo;$('syncd').showModal()},
+  sync(){syncView();$('syncd').showModal()},
   snow(){trySync().then(()=>syncView())},soff(){Y=null;keepY();syncView();$('syncd').close();toast('Syncing is off here. The trip stays on this device.')},
-  slink(){navigator.clipboard.writeText(location.href.split('#')[0]+`#sync=${Y.repo}=${Y.key}`).then(()=>toast('Link copied. Open it on the other device.'),()=>toast("This browser wouldn't copy the link."))},
-  mine(){Y.sha=theirs.sha;Y.base='';keepY();$('clash').close();trySync()},theirs(){$('clash').close();adopt(theirs);chip('ok','Synced')},
+  slink(){navigator.clipboard.writeText(location.href.split('#')[0]+`#sync=${Y.id||''}=${Y.key}`).then(()=>toast('Link copied. Open it on the other device.'),()=>toast("This browser wouldn't copy the link."))},
+  mine(){Y.base=theirs.base;keepY();$('clash').close();trySync()},theirs(){$('clash').close();adopt(theirs);chip('ok','Synced')},
   reload:()=>location.reload(),play,undo:()=>{$('toast').hidden=true;step(undo,redo)},redo:()=>step(redo,undo),retry,print:()=>print(),close:()=>{$('syncd').close();$('find').close();$('newd').close()},
   save(){const u=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=(S.name.replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'')||'trip')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)},
   open:()=>$('file').click(),new(){const d=new Date();d.setMonth(d.getMonth()+6);$('n-start').value=S.sample?iso(d):S.start;$('newd').showModal()},
@@ -1552,6 +1548,6 @@ $('nf').onsubmit=e=>{e.preventDefault();const n=num($('n-days').value,7,1,60),na
   change(()=>{S=norm({name,start,days:Array.from({length:n},()=>({})),set:S.set});active=0});heads();$('panel').scrollTo(0,0);scrollTo(0,0);A.from()};
 $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const t=norm(JSON.parse(await f.text()));change(()=>{S=t;active=0});heads();fit()}catch{toast("That file isn't a trip saved from this planner.")}};
 heads();draw();fit();syncView();
-const link=readLink(location.hash);if(link){history.replaceState(null,'',location.pathname+location.search);startSync(link.repo,link.key)}else if(Y){chip('busy','Connecting');trySync()}
+const link=readLink(location.hash);if(link){history.replaceState(null,'',location.pathname+location.search);startSync(link.id,link.key)}else if(Y){chip('busy','Connecting');trySync()}
 }
 </script></body></html>
