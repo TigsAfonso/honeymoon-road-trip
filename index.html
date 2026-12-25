@@ -1548,6 +1548,14 @@ $('nf').onsubmit=e=>{e.preventDefault();const n=num($('n-days').value,7,1,60),na
   change(()=>{S=norm({name,start,days:Array.from({length:n},()=>({})),set:S.set});active=0});heads();$('panel').scrollTo(0,0);scrollTo(0,0);A.from()};
 $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const t=norm(JSON.parse(await f.text()));change(()=>{S=t;active=0});heads();fit()}catch{toast("That file isn't a trip saved from this planner.")}};
 heads();draw();fit();syncView();
-const link=readLink(location.hash);if(link){history.replaceState(null,'',location.pathname+location.search);startSync(link.id,link.key)}else if(Y){chip('busy','Connecting');trySync()}
+addEventListener('hashchange',()=>{if(/^#(trip|sync)=/.test(location.hash))location.reload()});
+(async()=>{const h=location.hash,link=readLink(h),t=h.match(/^#trip=([\w-]+)$/);if(link||t)history.replaceState(null,'',location.pathname+location.search);
+  if(t)try{ // a whole trip carried in the link: base64url of deflated JSON, never sent to any server
+    const z=Uint8Array.from(atob(t[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+    const j=norm(JSON.parse(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()));
+    const old=!S.sample;change(()=>{S=j;active=0});heads();fit();toast(old?'New plan loaded in place of the old one.':'Your plan is loaded.',old)
+  }catch{toast("That trip link didn't load. Try copying the whole link again.")}
+  if(link)startSync(link.id,link.key);else if(Y){chip('busy','Connecting');trySync()}
+})();
 }
 </script></body></html>
